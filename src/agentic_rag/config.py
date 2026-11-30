@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr = SecretStr("")
     llm_model: str = "Qwen/Qwen2.5-72B-Instruct"
     llm_temperature: float = 0.0
+    llm_fallback_models: str = Field(
+        "", description="Comma-separated models on the same endpoint, tried in order if the primary model errors"
+    )
 
     # Qdrant: a server URL, or a local on-disk path when no URL is given.
     qdrant_url: str | None = None

@@ -51,7 +51,7 @@ uv run rag ask "Which AI practices are prohibited?"
 uv run rag serve                # http://127.0.0.1:8000/docs
 ```
 
-Any OpenAI-compatible endpoint works: set `RAG_LLM_BASE_URL` and `RAG_LLM_MODEL` for OpenAI, Azure OpenAI, vLLM or Ollama (see `.env.example`). Index your own documents with `uv run rag ingest ./docs`.
+Any OpenAI-compatible endpoint works: set `RAG_LLM_BASE_URL` and `RAG_LLM_MODEL` for Gemini, OpenAI, Azure OpenAI, vLLM or Ollama (see `.env.example`). `RAG_LLM_FALLBACK_MODELS` adds a Pydantic AI `FallbackModel`, so an overloaded primary model (429/503) falls through to the next one. Index your own documents with `uv run rag ingest ./docs`.
 
 With Docker and a Qdrant server:
 

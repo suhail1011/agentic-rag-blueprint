@@ -16,6 +16,7 @@ jobs:
       RAG_LLM_API_KEY: ${{ secrets.RAG_LLM_API_KEY }}
       RAG_LLM_BASE_URL: ${{ vars.RAG_LLM_BASE_URL || 'https://router.huggingface.co/v1' }}
       RAG_LLM_MODEL: ${{ vars.RAG_LLM_MODEL || 'Qwen/Qwen2.5-72B-Instruct' }}
+      RAG_LLM_FALLBACK_MODELS: ${{ vars.RAG_LLM_FALLBACK_MODELS }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
