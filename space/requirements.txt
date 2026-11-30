@@ -1,0 +1,1 @@
+agentic-rag-blueprint[demo] @ git+https://github.com/suhail1011/agentic-rag-blueprint
