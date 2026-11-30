@@ -13,12 +13,12 @@ TITLE = "Regulation (EU) 2024/1689 (Artificial Intelligence Act)"
 SOURCE_URL = "https://eur-lex.europa.eu/eli/reg/2024/1689/oj"
 # Official sources, tried in order. The Publications Office (CELLAR) serves the Official Journal text via
 # content negotiation on the ELI; EUR-Lex is a fallback (it sometimes answers automated clients with a bot check).
+_CELLAR = "http://publications.europa.eu/resource"
 SOURCES: list[tuple[str, dict[str, str]]] = [
-    (
-        "https://publications.europa.eu/resource/eli/reg/2024/1689/oj",
-        {"Accept": "application/xhtml+xml, text/html;q=0.9", "Accept-Language": "eng"},
-    ),
-    ("https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=OJ:L_202401689", {"Accept": "text/html"}),
+    (f"{_CELLAR}/celex/32024R1689", {"Accept": "application/xhtml+xml", "Accept-Language": "eng"}),
+    (f"{_CELLAR}/celex/32024R1689", {"Accept": "text/html", "Accept-Language": "eng"}),
+    (f"{_CELLAR}/eli/reg/2024/1689/oj", {"Accept": "application/xhtml+xml", "Accept-Language": "eng"}),
+    ("https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1689", {"Accept": "text/html"}),
 ]
 
 
