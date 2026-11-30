@@ -111,7 +111,7 @@ src/agentic_rag/
   ingest/           EU AI Act (Publications Office) and Markdown/text folder loaders
   api.py, cli.py    FastAPI service and `rag` command
 evals/run_evals.py  pydantic-evals suite
-space/              Hugging Face Space (Gradio) demo
+space/              Hugging Face Space entry point (the app is agentic_rag/demo.py)
 ```
 
 ## Roadmap
