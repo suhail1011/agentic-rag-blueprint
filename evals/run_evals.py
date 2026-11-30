@@ -114,6 +114,16 @@ async def main() -> int:
     report = await dataset.evaluate(pipeline.ask, max_concurrency=args.concurrency)
     report.print(include_input=True, include_output=False)
 
+    if report.failures:
+        first = report.failures[0]
+        print(
+            f"\n{len(report.failures)}/{len(CASES)} cases raised errors, e.g. {first.name}: {first.error_message}",
+            file=sys.stderr,
+        )
+    if not report.cases:
+        print("No case completed; see the errors above.", file=sys.stderr)
+        return 1
+
     recall = [c.scores["SectionRecall"].value for c in report.cases if "SectionRecall" in c.scores]
     mean = sum(recall) / len(recall) if recall else 0.0
     print(f"\nMean section recall: {mean:.2f} over {len(recall)} cases")

@@ -8,9 +8,13 @@ The index is built on first start from the official text and kept in the Space's
 
 from __future__ import annotations
 
+import logging
 import os
 
 import gradio as gr
+from pydantic_ai.exceptions import ModelAPIError
+
+log = logging.getLogger(__name__)
 
 if not os.getenv("RAG_LLM_API_KEY") and os.getenv("HF_TOKEN"):
     os.environ["RAG_LLM_API_KEY"] = os.environ["HF_TOKEN"]
@@ -38,7 +42,17 @@ EXAMPLES = [
 async def ask(question: str) -> tuple[str, str]:
     if not settings.llm_api_key.get_secret_value():
         return "This Space needs an `HF_TOKEN` secret to call the language model.", ""
-    response = await pipeline.ask(question)
+    try:
+        response = await pipeline.ask(question)
+    except ModelAPIError as exc:
+        log.exception("LLM request failed")
+        status = getattr(exc, "status_code", None)
+        if status in (402, 429):
+            return "The language model provider is out of credits or rate-limited right now. Please try later.", ""
+        return f"The language model request failed ({status or type(exc).__name__}). Please try again.", ""
+    except Exception:
+        log.exception("Question failed")
+        return "Something went wrong while answering. Please try again.", ""
     answer = response.answer
     if not response.in_scope and not response.blocked:
         answer += "\n\n_The EU AI Act text doesn't appear to cover this._"
