@@ -120,6 +120,7 @@ async def main() -> int:
             f"\n{len(report.failures)}/{len(CASES)} cases raised errors, e.g. {first.name}: {first.error_message}",
             file=sys.stderr,
         )
+        print("\n".join(first.error_stacktrace.splitlines()[-40:]), file=sys.stderr)
     if not report.cases:
         print("No case completed; see the errors above.", file=sys.stderr)
         return 1
