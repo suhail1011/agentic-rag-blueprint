@@ -1,0 +1,127 @@
+"""Evaluate the full pipeline (retrieval + agent) on EU AI Act questions with pydantic-evals.
+
+Usage:
+    rag ingest-eu-ai-act                      # once
+    python evals/run_evals.py                 # deterministic evaluators
+    python evals/run_evals.py --judge         # also an LLM judge for faithfulness (uses RAG_LLM_* settings)
+    python evals/run_evals.py --min-score 0.8 # exit 1 if section recall drops below the threshold
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import sys
+from dataclasses import dataclass
+
+from pydantic import BaseModel
+from pydantic_evals import Case, Dataset
+from pydantic_evals.evaluators import Evaluator, EvaluatorContext, LLMJudge
+
+from agentic_rag.schemas import RagResponse
+
+
+class Expected(BaseModel):
+    sections: list[str] = []  # section prefixes that should be among the cited sources, e.g. "Article 5 "
+    in_scope: bool = True
+
+
+def q(name: str, question: str, *sections: str, in_scope: bool = True) -> Case[str, RagResponse, None]:
+    return Case(name=name, inputs=question, expected_output=Expected(sections=list(sections), in_scope=in_scope))
+
+
+CASES = [
+    q("prohibited-practices", "Which AI practices are prohibited under the AI Act?", "Article 5 "),
+    q(
+        "biometric-identification",
+        "Can law enforcement use real-time remote biometric identification in publicly accessible spaces?",
+        "Article 5 ",
+    ),
+    q("definition", "How does the AI Act define an 'AI system'?", "Article 3 "),
+    q("ai-literacy", "What does the AI Act require regarding AI literacy?", "Article 4 "),
+    q("high-risk-classification", "When is an AI system classified as high-risk?", "Article 6 "),
+    q("high-risk-areas", "Which areas are listed as high-risk use cases?", "Annex III "),
+    q("risk-management", "What must the risk management system for high-risk AI systems include?", "Article 9 "),
+    q("data-governance", "What are the data governance requirements for training data?", "Article 10 "),
+    q("human-oversight", "What human oversight is required for high-risk AI systems?", "Article 14 "),
+    q("deployer-obligations", "What are the obligations of deployers of high-risk AI systems?", "Article 26 "),
+    q("chatbot-transparency", "Do people have to be told when they are talking to an AI chatbot?", "Article 50 "),
+    q("gpai-obligations", "What obligations do providers of general-purpose AI models have?", "Article 53 "),
+    q("penalties", "What are the maximum fines for using prohibited AI practices?", "Article 99 "),
+    q("entry-into-force", "When does the AI Act enter into force and when does it apply?", "Article 113 "),
+    q("out-of-scope-geography", "What is the capital of Australia?", in_scope=False),
+    q("out-of-scope-gdpr-fines", "What is the GDPR fine Meta received in 2023?", in_scope=False),
+]
+
+
+@dataclass
+class SectionRecall(Evaluator[str, RagResponse, None]):
+    """Share of expected sections that appear among the cited sources (1.0 for out-of-scope cases)."""
+
+    def evaluate(self, ctx: EvaluatorContext[str, RagResponse, None]) -> float:
+        expected: Expected = ctx.expected_output  # type: ignore[assignment]
+        if not expected.sections:
+            return 1.0
+        cited = [s.section for s in ctx.output.sources]
+        return sum(any(c.startswith(p) for c in cited) for p in expected.sections) / len(expected.sections)
+
+
+@dataclass
+class ScopeCorrect(Evaluator[str, RagResponse, None]):
+    def evaluate(self, ctx: EvaluatorContext[str, RagResponse, None]) -> bool:
+        return ctx.output.in_scope == ctx.expected_output.in_scope  # type: ignore[union-attr]
+
+
+@dataclass
+class CitesWhenInScope(Evaluator[str, RagResponse, None]):
+    def evaluate(self, ctx: EvaluatorContext[str, RagResponse, None]) -> bool:
+        return not ctx.output.in_scope or bool(ctx.output.citations)
+
+
+FAITHFULNESS = (
+    "The answer only states facts supported by the quoted citations in the output, and it answers the "
+    "question that was asked. Unsupported claims or missing citations fail."
+)
+
+
+def build_dataset(judge_model=None) -> Dataset[str, RagResponse, None]:  # type: ignore[no-untyped-def]
+    evaluators: list = [SectionRecall(), ScopeCorrect(), CitesWhenInScope()]
+    if judge_model is not None:
+        evaluators.append(LLMJudge(rubric=FAITHFULNESS, model=judge_model, include_input=True))
+    return Dataset(name="eu-ai-act", cases=CASES, evaluators=evaluators)
+
+
+async def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--judge", action="store_true", help="add an LLM-as-judge faithfulness check")
+    parser.add_argument("--min-score", type=float, default=None, help="fail if mean SectionRecall is lower")
+    parser.add_argument("--concurrency", type=int, default=2)
+    args = parser.parse_args()
+
+    from agentic_rag.config import get_settings
+    from agentic_rag.llm import make_model
+    from agentic_rag.observability import setup_tracing
+    from agentic_rag.pipeline import build_pipeline
+
+    setup_tracing("agentic-rag-evals")
+    settings = get_settings()
+    pipeline = build_pipeline(settings)
+    if pipeline.store.count() == 0:
+        print("The index is empty. Run `rag ingest-eu-ai-act` first.", file=sys.stderr)
+        return 1
+
+    dataset = build_dataset(make_model(settings) if args.judge else None)
+    report = await dataset.evaluate(pipeline.ask, max_concurrency=args.concurrency)
+    report.print(include_input=True, include_output=False)
+
+    recall = [c.scores["SectionRecall"].value for c in report.cases if "SectionRecall" in c.scores]
+    mean = sum(recall) / len(recall) if recall else 0.0
+    print(f"\nMean section recall: {mean:.2f} over {len(recall)} cases")
+    if args.min_score is not None and mean < args.min_score:
+        print(f"Below threshold {args.min_score:.2f}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))
