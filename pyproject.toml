@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 observability = ["logfire>=3"]
-demo = ["gradio>=5"]
+demo = ["gradio>=5", "spaces"]
 
 [project.scripts]
 rag = "agentic_rag.cli:main"
