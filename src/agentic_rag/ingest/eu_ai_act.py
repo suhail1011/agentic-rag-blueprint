@@ -11,23 +11,46 @@ from bs4 import BeautifulSoup
 DOC_ID = "eu-ai-act"
 TITLE = "Regulation (EU) 2024/1689 (Artificial Intelligence Act)"
 SOURCE_URL = "https://eur-lex.europa.eu/eli/reg/2024/1689/oj"
-HTML_URL = "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=OJ:L_202401689"
+# Official sources, tried in order. The Publications Office (CELLAR) serves the Official Journal text via
+# content negotiation on the ELI; EUR-Lex is a fallback (it sometimes answers automated clients with a bot check).
+SOURCES: list[tuple[str, dict[str, str]]] = [
+    (
+        "https://publications.europa.eu/resource/eli/reg/2024/1689/oj",
+        {"Accept": "application/xhtml+xml, text/html;q=0.9", "Accept-Language": "eng"},
+    ),
+    ("https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=OJ:L_202401689", {"Accept": "text/html"}),
+]
+
 
 _ARTICLE = re.compile(r"^Article\s+(\d+[a-z]?)$")
 _ANNEX = re.compile(r"^ANNEX\s+([IVXLC]+)$")
 _STRUCTURE = re.compile(r"^(CHAPTER|SECTION)\s+[IVXLC\d]+$")
 
 
-def download_html(cache: Path | None = None, *, timeout: float = 60.0) -> str:
+def _looks_complete(html: str) -> bool:
+    return "Article 1" in html and "Article 113" in html
+
+
+def download_html(cache: Path | None = None, *, timeout: float = 90.0) -> str:
     if cache and cache.exists():
         return cache.read_text(encoding="utf-8")
-    response = httpx.get(HTML_URL, timeout=timeout, follow_redirects=True, headers={"User-Agent": "agentic-rag"})
-    response.raise_for_status()
-    html = response.text
-    if cache:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(html, encoding="utf-8")
-    return html
+    problems: list[str] = []
+    with httpx.Client(timeout=timeout, follow_redirects=True, headers={"User-Agent": "agentic-rag-blueprint"}) as http:
+        for url, headers in SOURCES:
+            try:
+                response = http.get(url, headers=headers)
+            except httpx.HTTPError as exc:
+                problems.append(f"{url}: {exc!r}")
+                continue
+            html = response.text
+            if response.is_success and _looks_complete(html):
+                if cache:
+                    cache.parent.mkdir(parents=True, exist_ok=True)
+                    cache.write_text(html, encoding="utf-8")
+                return html
+            ctype = response.headers.get("content-type", "")
+            problems.append(f"{url}: HTTP {response.status_code}, {ctype}, {len(html)} chars")
+    raise RuntimeError("Could not download the EU AI Act:\n  " + "\n  ".join(problems))
 
 
 def html_to_lines(html: str) -> list[str]:
