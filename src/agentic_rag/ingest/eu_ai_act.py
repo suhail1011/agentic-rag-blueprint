@@ -27,8 +27,13 @@ _ANNEX = re.compile(r"^ANNEX\s+([IVXLC]+)$")
 _STRUCTURE = re.compile(r"^(CHAPTER|SECTION)\s+[IVXLC\d]+$")
 
 
-def _looks_complete(html: str) -> bool:
-    return "Article 1" in html and "Article 113" in html
+def _check(html: str) -> str | None:
+    """Return None if the parsed text has the article structure we expect, else a short diagnostic."""
+    lines = html_to_lines(html)
+    if "Article 1" in lines and "Article 113" in lines:
+        return None
+    sample = [line for line in lines if line.lower().startswith("article")][:3]
+    return f"{len(lines)} lines, article-like lines: {sample}"
 
 
 def download_html(cache: Path | None = None, *, timeout: float = 90.0) -> str:
@@ -43,13 +48,14 @@ def download_html(cache: Path | None = None, *, timeout: float = 90.0) -> str:
                 problems.append(f"{url}: {exc!r}")
                 continue
             html = response.text
-            if response.is_success and _looks_complete(html):
+            problem = _check(html) if response.is_success else None
+            if response.is_success and problem is None:
                 if cache:
                     cache.parent.mkdir(parents=True, exist_ok=True)
                     cache.write_text(html, encoding="utf-8")
                 return html
             ctype = response.headers.get("content-type", "")
-            problems.append(f"{url}: HTTP {response.status_code}, {ctype}, {len(html)} chars")
+            problems.append(f"{url}: HTTP {response.status_code}, {ctype}, {len(html)} chars; {problem or ''}")
     raise RuntimeError("Could not download the EU AI Act:\n  " + "\n  ".join(problems))
 
 
