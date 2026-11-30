@@ -50,6 +50,12 @@ async def ask(question: str) -> tuple[str, str]:
         if status in (402, 429):
             return "The language model provider is out of credits or rate-limited right now. Please try later.", ""
         return f"The language model request failed ({status or type(exc).__name__}). Please try again.", ""
+    except ExceptionGroup as group:  # FallbackModel: every model failed
+        log.exception("All models failed")
+        statuses = {getattr(e, "status_code", None) for e in group.exceptions}
+        if statuses & {402, 429}:
+            return "The language model's free quota is busy right now. Please try again in a minute.", ""
+        return "The language model is unavailable right now. Please try again later.", ""
     except Exception:
         log.exception("Question failed")
         return "Something went wrong while answering. Please try again.", ""
