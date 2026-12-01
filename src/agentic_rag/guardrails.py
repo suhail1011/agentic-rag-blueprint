@@ -45,6 +45,35 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+_ELLIPSIS_RE = re.compile(r"\[\s*(?:\.\s*){2,}\]|\(\s*(?:\.\s*){2,}\)|(?:\.\s*){3,}|…")
+_EDGE_CHARS = " \"'.,;:"
+
+
+def _compact(text: str) -> str:
+    """Normalize, then drop all whitespace so spacing differences around punctuation do not matter."""
+    return re.sub(r"\s+", "", normalize(text))
+
+
+def quote_in_text(quote: str, text: str) -> bool:
+    """True if `quote` is a verbatim excerpt of `text`, tolerating case, whitespace, quote/dash style,
+    wrapping quotation marks and ellipses ("...", "…", "[...]") that elide text between segments.
+
+    Each ellipsis-separated segment must appear in `text` in order; a quote with no actual text fails.
+    """
+    haystack = _compact(text)
+    segments = [_compact(seg).strip(_EDGE_CHARS) for seg in _ELLIPSIS_RE.split(normalize(quote))]
+    segments = [seg for seg in segments if seg]
+    if not segments:
+        return False
+    pos = 0
+    for seg in segments:
+        found = haystack.find(seg, pos)
+        if found < 0:
+            return False
+        pos = found + len(seg)
+    return True
+
+
 def find_grounding_errors(answer: Answer, seen: dict[str, Chunk]) -> list[str]:
     """Return problems with the answer's citations; an empty list means the answer is grounded."""
     if answer.in_scope and not answer.citations:
@@ -54,7 +83,7 @@ def find_grounding_errors(answer: Answer, seen: dict[str, Chunk]) -> list[str]:
         chunk = seen.get(citation.chunk_id)
         if chunk is None:
             errors.append(f"Citation '{citation.chunk_id}' was not returned by search_documents.")
-        elif normalize(citation.quote) not in normalize(chunk.text):
+        elif not quote_in_text(citation.quote, chunk.text):
             errors.append(f"The quote for '{citation.chunk_id}' is not a verbatim excerpt of that chunk.")
     return errors
 
