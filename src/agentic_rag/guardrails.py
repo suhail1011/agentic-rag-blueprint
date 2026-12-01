@@ -84,7 +84,8 @@ def find_grounding_errors(answer: Answer, seen: dict[str, Chunk]) -> list[str]:
         if chunk is None:
             errors.append(f"Citation '{citation.chunk_id}' was not returned by search_documents.")
         elif not quote_in_text(citation.quote, chunk.text):
-            errors.append(f"The quote for '{citation.chunk_id}' is not a verbatim excerpt of that chunk.")
+            quote = citation.quote if len(citation.quote) <= 80 else citation.quote[:77] + "..."
+            errors.append(f"The quote for '{citation.chunk_id}' (\"{quote}\") is not a verbatim excerpt of that chunk.")
     return errors
 
 

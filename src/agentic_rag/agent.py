@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 
 from pydantic_ai import Agent, ModelRetry, RunContext
@@ -10,6 +11,8 @@ from pydantic_ai.models import Model
 from .guardrails import check_question, fence, find_grounding_errors
 from .retriever import Retriever
 from .schemas import Answer, Chunk, RagResponse
+
+logger = logging.getLogger(__name__)
 
 INSTRUCTIONS = """\
 You answer questions about the documents in a knowledge base, using only text returned by the
@@ -79,6 +82,7 @@ def build_agent(model: Model | str | None = None, *, retries: int = 2) -> Agent[
             raise ModelRetry("Call search_documents before answering.")
         errors = find_grounding_errors(answer, ctx.deps.seen)
         if errors:
+            logger.warning("Answer rejected by grounding check (retry %d): %s", ctx.retry, "; ".join(errors))
             raise ModelRetry("Fix these citation problems and answer again:\n- " + "\n- ".join(errors))
         return answer
 
