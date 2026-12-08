@@ -83,7 +83,9 @@ class CitesWhenInScope(Evaluator[str, RagResponse, None]):
 
 FAITHFULNESS = (
     "The answer only states facts supported by the quoted citations in the output, and it answers the "
-    "question that was asked. Unsupported claims or missing citations fail."
+    "question that was asked. Unsupported claims or missing citations fail. Exception: if the output marks the "
+    "question as out of scope (in_scope is false) and declines to answer without stating facts, it needs no "
+    "citations and passes."
 )
 
 
