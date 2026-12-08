@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 
 from pydantic import BaseModel
 from pydantic_evals import Case, Dataset
@@ -91,11 +94,41 @@ def build_dataset(judge_model=None) -> Dataset[str, RagResponse, None]:  # type:
     return Dataset(name="eu-ai-act", cases=CASES, evaluators=evaluators)
 
 
+def summarize(report, total: int = len(CASES)) -> dict:  # type: ignore[no-untyped-def]
+    """Per-metric results over the cases that completed, plus which cases errored (counted separately)."""
+
+    def rate(name: str) -> float | None:
+        values = [c.assertions[name].value for c in report.cases if name in c.assertions]
+        return round(sum(values) / len(values), 3) if values else None
+
+    recall = [c.scores["SectionRecall"].value for c in report.cases if "SectionRecall" in c.scores]
+    return {
+        "cases": total,
+        "completed": len(report.cases),
+        "errored": sorted(f.name for f in report.failures),
+        "section_recall": round(sum(recall) / len(recall), 3) if recall else None,
+        "scope_correct": rate("ScopeCorrect"),
+        "cites_when_in_scope": rate("CitesWhenInScope"),
+        "judge_faithful": rate("LLMJudge"),
+    }
+
+
+def exit_code(summary: dict, min_score: float | None, allow_errors: int = 0) -> int:
+    """Fail on errored cases (an incomplete run is not a passing run) or a mean section recall below the bar."""
+    if len(summary["errored"]) > allow_errors or not summary["completed"]:
+        return 1
+    if min_score is not None and (summary["section_recall"] or 0.0) < min_score:
+        return 1
+    return 0
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--judge", action="store_true", help="add an LLM-as-judge faithfulness check")
     parser.add_argument("--min-score", type=float, default=None, help="fail if mean SectionRecall is lower")
     parser.add_argument("--concurrency", type=int, default=2)
+    parser.add_argument("--allow-errors", type=int, default=0, help="cases that may error without failing the run")
+    parser.add_argument("--out", help="write the summary as JSON to this file")
     args = parser.parse_args()
 
     from agentic_rag.config import get_settings
@@ -121,17 +154,21 @@ async def main() -> int:
             file=sys.stderr,
         )
         print("\n".join(first.error_stacktrace.splitlines()[-40:]), file=sys.stderr)
-    if not report.cases:
+    summary = summarize(report)
+    summary["model"] = settings.llm_model
+    summary["fallback_models"] = settings.llm_fallback_models
+    summary["judge"] = args.judge
+    summary["date"] = datetime.now(UTC).isoformat(timespec="seconds")
+    print("\n" + json.dumps(summary, indent=2))
+    if args.out:
+        Path(args.out).write_text(json.dumps(summary, indent=2) + "\n")
+    if not summary["completed"]:
         print("No case completed; see the errors above.", file=sys.stderr)
-        return 1
-
-    recall = [c.scores["SectionRecall"].value for c in report.cases if "SectionRecall" in c.scores]
-    mean = sum(recall) / len(recall) if recall else 0.0
-    print(f"\nMean section recall: {mean:.2f} over {len(recall)} cases")
-    if args.min_score is not None and mean < args.min_score:
-        print(f"Below threshold {args.min_score:.2f}", file=sys.stderr)
-        return 1
-    return 0
+    elif summary["errored"]:
+        print(f"{len(summary['errored'])}/{summary['cases']} cases errored: the run is incomplete", file=sys.stderr)
+    elif args.min_score is not None and (summary["section_recall"] or 0.0) < args.min_score:
+        print(f"Mean section recall below threshold {args.min_score:.2f}", file=sys.stderr)
+    return exit_code(summary, args.min_score, args.allow_errors)
 
 
 if __name__ == "__main__":

@@ -24,4 +24,10 @@ jobs:
           python-version: "3.12"
       - run: uv sync --group dev
       - run: uv run rag ingest-eu-ai-act
-      - run: uv run python evals/run_evals.py --concurrency 1 --min-score 0.8 ${{ inputs.judge && '--judge' || '' }}
+      - run: uv run python evals/run_evals.py --concurrency 1 --min-score 0.8 --out eval-summary.json ${{ inputs.judge && '--judge' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-summary
+          path: eval-summary.json
+          if-no-files-found: ignore

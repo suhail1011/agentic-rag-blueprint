@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.models import Model
+from pydantic_ai.tools import ToolDefinition
 
 from .guardrails import check_question, fence, find_grounding_errors
 from .retriever import Retriever
@@ -40,6 +41,7 @@ class Deps:
     max_searches: int = 3
     seen: dict[str, Chunk] = field(default_factory=dict)
     searches: list[str] = field(default_factory=list)
+    budget_notices: int = 0  # times the model was told the search budget is used up
 
 
 def build_agent(model: Model | str | None = None, *, retries: int = 2) -> Agent[Deps, Answer]:
@@ -53,7 +55,12 @@ def build_agent(model: Model | str | None = None, *, retries: int = 2) -> Agent[
         defer_model_check=True,
     )
 
-    @agent.tool
+    async def offer_search(ctx: RunContext[Deps], tool_def: ToolDefinition) -> ToolDefinition | None:
+        # After one "budget exhausted" notice, withdraw the tool so the model has to answer. Some models
+        # (e.g. Gemini flash-lite) otherwise keep calling it until the run hits its request limit.
+        return None if ctx.deps.budget_notices else tool_def
+
+    @agent.tool(prepare=offer_search)
     def search_documents(ctx: RunContext[Deps], query: str) -> str:
         """Search the knowledge base with hybrid (semantic + keyword) retrieval and reranking.
 
@@ -62,6 +69,7 @@ def build_agent(model: Model | str | None = None, *, retries: int = 2) -> Agent[
         """
         deps = ctx.deps
         if len(deps.searches) >= deps.max_searches:
+            deps.budget_notices += 1
             return "Search budget exhausted. Answer from the documents you already have, or say it is out of scope."
         deps.searches.append(query)
         hits = deps.retriever.search(query)

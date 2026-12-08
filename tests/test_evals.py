@@ -32,3 +32,22 @@ async def test_eval_harness_scores_cases():
     assert scores["penalties"].scores["SectionRecall"].value == 0.0
     assert scores["out-of-scope-geography"].assertions["ScopeCorrect"].value is True
     assert scores["prohibited-practices"].assertions["CitesWhenInScope"].value is True
+
+
+async def test_errored_cases_are_reported_and_fail_the_run():
+    async def flaky(question: str) -> RagResponse:
+        if "biometric" in question:
+            raise RuntimeError("429 Too Many Requests")
+        return await fake_pipeline(question)
+
+    report = await run_evals.build_dataset().evaluate(flaky, progress=False)
+    summary = run_evals.summarize(report)
+    assert summary["cases"] == len(run_evals.CASES)
+    assert summary["completed"] == len(run_evals.CASES) - 1
+    assert summary["errored"] == ["biometric-identification"]
+    assert summary["scope_correct"] == 1.0 and summary["cites_when_in_scope"] == 1.0
+    assert summary["judge_faithful"] is None
+    assert 0 < summary["section_recall"] < 1
+    assert run_evals.exit_code(summary, min_score=None) == 1  # incomplete runs do not pass
+    assert run_evals.exit_code(summary, min_score=None, allow_errors=1) == 0
+    assert run_evals.exit_code(summary, min_score=0.99, allow_errors=1) == 1

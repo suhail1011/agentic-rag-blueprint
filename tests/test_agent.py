@@ -108,3 +108,19 @@ async def test_search_budget_is_enforced(retriever):
     response = await answer_question("q", agent=build_agent(FunctionModel(model)), retriever=retriever, max_searches=2)
     assert response.searches == ["q0", "q1"]
     assert "budget exhausted" in seen_returns[-1]
+
+
+async def test_search_tool_is_withdrawn_after_budget_notice(retriever):
+    """A model that keeps searching while the tool is offered (seen with Gemini flash-lite) must still finish."""
+    calls = {"requests": 0}
+
+    def model(messages, info):
+        calls["requests"] += 1
+        if any(t.name == "search_documents" for t in info.function_tools):
+            return ModelResponse(parts=[ToolCallPart("search_documents", {"query": f"q{calls['requests']}"})])
+        args = {"answer": "Not found.", "citations": [], "in_scope": False, "confidence": "low"}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
+
+    response = await answer_question("q", agent=build_agent(FunctionModel(model)), retriever=retriever, max_searches=2)
+    assert response.searches == ["q1", "q2"]
+    assert calls["requests"] == 4  # two searches, one budget notice, then the answer
