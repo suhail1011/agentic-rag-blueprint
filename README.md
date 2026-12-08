@@ -90,6 +90,35 @@ curl -s localhost:8000/ask -H 'content-type: application/json' \
 uv run python evals/run_evals.py --judge --min-score 0.8
 ```
 
+A run passes only if every case completes (errored cases are reported, not skipped; `--allow-errors N`
+relaxes this) and mean section recall is at least `--min-score`. `--out` writes a JSON summary, which
+the `Evals` workflow uploads as an artifact.
+
+### Eval results
+
+| Date | Model | Cases completed | Section recall | Scope correct | Citations present | LLM-judge faithfulness |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-08 | `gemini-3.5-flash-lite` (fallback `gemini-3.8-flash`), free tier | 16 / 16 | 1.00 | 1.00 | 1.00 | pending (free-tier quota) |
+
+From the `Evals` workflow ([run 48091631210](https://github.com/suhail1011/agentic-rag-blueprint/actions/runs/48091631210)),
+`--concurrency 1`, no judge. The table will be updated with a complete `--judge` run.
+
+What the eval runs found and fixed:
+
+- **Search loop.** Two cases hit Pydantic AI's 50-request limit: after the search budget was used up,
+  Gemini flash-lite kept calling `search_documents`, which kept answering "budget exhausted" and used up
+  the free-tier quota other cases needed. The tool is now withdrawn after one such notice
+  (`tests/test_agent.py::test_search_tool_is_withdrawn_after_budget_notice`).
+- **Errored cases counted as passing.** `--min-score` averaged only the cases that completed, so a run
+  with most cases errored could still pass. Errored cases now fail the run
+  (`tests/test_evals.py::test_errored_cases_are_reported_and_fail_the_run`).
+- **Judge rubric.** The faithfulness rubric failed correct out-of-scope refusals for having no citations
+  (2 of 13 judged cases in a partial run). Refusals that state no facts now pass.
+- **Strict citations fail closed.** With flash-lite, the citation check sometimes rejects an answer three
+  times in a row (a quote that is not verbatim, or a chunk id that search never returned). Such a case
+  ends in an error instead of an answer with unverified citations: 0 of 16 cases in the run above, 2 of 16 in a
+  later run.
+
 ## Design decisions
 
 - **Pydantic AI over a graph framework.** One agent with one tool and a typed output covers retrieve, reflect and answer. Retries come from `ModelRetry` in the output validator, so the control flow stays plain Python and is easy to test.
