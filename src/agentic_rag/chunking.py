@@ -34,6 +34,28 @@ def _split_long(paragraph: str, max_chars: int) -> list[str]:
     return pieces
 
 
+_SENTENCE_START = re.compile(r"(?<=[.;:!?])\s+|\n\n")
+
+
+def _overlap_tail(body: str, overlap: int) -> str:
+    """The text carried into the next chunk: whole sentences only, never a fragment.
+
+    Takes the longest run of complete trailing sentences that fits in ``overlap`` characters; if the last
+    sentence alone is longer, carries it whole when it is at most ``2 * overlap``, otherwise nothing.
+    A fragment ("...of general-purpose AI models shall cooperate...") would invite quotes that the
+    citation check rejects, because the chunk lacks the sentence's start.
+    """
+    if not overlap:
+        return ""
+    starts = [m.end() for m in _SENTENCE_START.finditer(body) if m.end() < len(body)]
+    within = [i for i in starts if len(body) - i <= overlap]
+    if within:
+        return body[within[0] :].strip()
+    if starts and len(body) - starts[-1] <= 2 * overlap:
+        return body[starts[-1] :].strip()
+    return ""
+
+
 def chunk_section(
     *,
     doc_id: str,
@@ -61,8 +83,7 @@ def chunk_section(
     for paragraph in paragraphs:
         if current and len(current) + 2 + len(paragraph) > budget:
             bodies.append(current)
-            tail = current[-overlap:] if overlap else ""
-            tail = tail[tail.find(" ") + 1 :] if " " in tail else tail
+            tail = _overlap_tail(current, overlap)
             current = f"{tail}\n\n{paragraph}".strip() if tail else paragraph
             if len(current) > budget:
                 current = paragraph
