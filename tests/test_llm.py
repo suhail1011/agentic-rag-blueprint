@@ -50,3 +50,13 @@ async def test_client_retries_after_rate_limit():
     response = await client.post("https://x/v1/chat/completions")
     assert response.status_code == 200
     assert len(calls) == 3
+
+
+def test_max_attempts_setting_reaches_retry_policy(monkeypatch):
+    from agentic_rag.config import Settings
+    from agentic_rag.llm import make_model
+
+    monkeypatch.setenv("RAG_LLM_MAX_ATTEMPTS", "2")
+    model = make_model(Settings(llm_api_key="x", llm_model="m"))
+    transport = model.client._client._transport  # type: ignore[attr-defined]
+    assert transport.config["stop"].max_attempt_number == 2

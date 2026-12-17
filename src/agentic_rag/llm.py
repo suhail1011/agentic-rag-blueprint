@@ -46,7 +46,7 @@ def make_model(settings: Settings) -> Model:
     provider = OpenAIProvider(
         base_url=settings.llm_base_url,
         api_key=settings.llm_api_key.get_secret_value() or "not-needed",
-        http_client=make_http_client(),
+        http_client=make_http_client(max_attempts=settings.llm_max_attempts),
     )
     model_settings = ModelSettings(temperature=settings.llm_temperature)
     names = [settings.llm_model] + [m.strip() for m in settings.llm_fallback_models.split(",") if m.strip()]

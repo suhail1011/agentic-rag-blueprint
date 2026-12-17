@@ -20,6 +20,8 @@ if not os.getenv("RAG_LLM_API_KEY") and os.getenv("HF_TOKEN"):
     os.environ["RAG_LLM_API_KEY"] = os.environ["HF_TOKEN"]
 os.environ.setdefault("RAG_QDRANT_PATH", "/tmp/qdrant_data")
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
+# Fail fast in the UI: one retry, then the "busy, try again" message instead of minutes of waiting.
+os.environ.setdefault("RAG_LLM_MAX_ATTEMPTS", "2")
 
 from .config import get_settings  # noqa: E402
 from .pipeline import build_pipeline, ingest_eu_ai_act  # noqa: E402
@@ -87,8 +89,10 @@ with gr.Blocks(title="EU AI Act: agentic RAG") as demo:
     with gr.Accordion("Sources", open=True):
         sources = gr.Markdown()
     gr.Examples(EXAMPLES, inputs=question)
-    submit.click(ask, inputs=question, outputs=[answer, sources])
-    question.submit(ask, inputs=question, outputs=[answer, sources])
+    # Clicking Ask and pressing Enter are separate events: share one queue so only one question
+    # calls the LLM at a time and concurrent users don't exhaust a per-minute free-tier quota.
+    submit.click(ask, inputs=question, outputs=[answer, sources], concurrency_limit=1, concurrency_id="llm")
+    question.submit(ask, inputs=question, outputs=[answer, sources], concurrency_limit=1, concurrency_id="llm")
 
 if __name__ == "__main__":
     demo.launch()
